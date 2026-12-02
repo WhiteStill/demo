@@ -5,7 +5,8 @@ import jakarta.persistence.*;
 import lombok.Data;
 
 @Entity // [11주차] 단계4 : 신청내역(회원1명이모집글1개에신청) : enrollments 테이블
-@Table(name = "enrollments")
+@Table(name = "enrollments", uniqueConstraints = // [13주차] 단계4 : 같은회원+ 같은모집글은한줄만(DB 가막는다)
+        @UniqueConstraint(columnNames = { "member_id", "post_id" }))
 @Data
 public class Enrollment {
     @Id

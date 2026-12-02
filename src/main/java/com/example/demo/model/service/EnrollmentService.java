@@ -3,8 +3,11 @@ package com.example.demo.model.service;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.TreeSet;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import com.example.demo.model.domain.Enrollment;
@@ -17,7 +20,6 @@ import com.example.demo.model.repository.PostRepository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import com.example.demo.model.dto.Notification;
 
 @Service // [11주차] 단계4 : 신청서비스
@@ -39,13 +41,16 @@ public class EnrollmentService {
     // 단계4 : 바구니의모집글을한번에신청확정
     public int confirm(String username, Collection<Long> postIds) {
         if (postIds.isEmpty()) {
-            throw new IllegalStateException("바구니가비어있습니다.");
+            throw new IllegalStateException("바구니가 비어 있습니다.");
         }
         Member member = memberRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalStateException("회원이존재하지않습니다."));
-        for (Long postId : postIds) {
-            Post post = postRepository.findById(postId)
-                    .orElseThrow(() -> new IllegalStateException("삭제된모집글이바구니에있습니다."));
+                .orElseThrow(() -> new IllegalStateException("회원이 존재하지 않습니다."));
+                for (Long postId : new TreeSet<>(postIds)) { // [13주차 연습] 번호 순서로 정렬해서 모두 같은 순서로 잠근다 (교착 방지)
+            Post post = postRepository.findByIdForUpdate(postId) // [13주차] 단계3 : 잠그고읽는다(다른신청은줄서서기다린다)
+                    .orElseThrow(() -> new IllegalStateException("삭제된 모집글이 바구니에 있습니다."));
+            if (!post.isRecruit()) { // [13주차] 단계1 : API 는화면(담기버튼)을거치지않는다→ 서버에서다시검사
+                throw new IllegalStateException("모집글이 아닙니다: " + post.getTitle());
+            }
             if (enrollmentRepository.existsByMemberAndPost(member, post)) {
                 throw new IllegalStateException("이미 신청한 모집글입니다: " + post.getTitle());
             }
@@ -56,14 +61,18 @@ public class EnrollmentService {
             enrollment.setMember(member);
             enrollment.setPost(post);
             enrollment.setCreatedAt(LocalDateTime.now());
+            try {
             enrollmentRepository.save(enrollment); // ①INSERT 신청내역
+            } catch (DataIntegrityViolationException e) { // [13주차] 단계4 : UNIQUE 위반= 같은신청이동시에들어왔다
+                throw new IllegalStateException("이미 신청한 모집글입니다: " + post.getTitle());
+            }
             post.setAppliedCount(post.getAppliedCount() + 1);
             postRepository.save(post); // ②UPDATE 신청인원+ 1 (남은자리-1)
             eventPublisher.publishEvent(SeatMessage.from(post)); // [12주차] 단계3 : 이벤트만던진다(커밋되면RealtimeNotifier 가보낸다)
             String writer = post.getAuthor().getUsername();
             if (!writer.equals(username)) { // [12주차] 단계4 : 모집글쓴사람에게알림(내글에내가신청하면생략)
                 eventPublisher.publishEvent(new Notification(writer,
-                        member.getName() + "님이'" + post.getTitle() + "' 에신청했습니다. ("
+                        member.getName() + "님이'" + post.getTitle() + "' 에 신청했습니다. ("
                                 + post.getAppliedCount() + "/" + post.getCapacity() + ")",
                         post.getId()));
             }

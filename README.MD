@@ -417,3 +417,19 @@ return saved;
 로 수정하였다.
 10주차 CommentService.write()에는 @Transactional이 없었는데, @TransactionalEventListener는 트랜잭션이 커밋된 뒤에 실행되기 때문에 트랜잭션이 없으면 이벤트를 던져도 알림이 오지 않는다.
 
+## 13주차동시성제어+ 선착순신청완료
+신청 api를 추가하기 위해 controller 폴더에 EnrollmentApiController.java 를 생성하고 코드를 추가하였다. 그리고 서버 검사를 위해 EnrollmentService.java confirm() 에 코드를 추가하였다.
+또한 ApiExceptionHandler.java 코드를 추가하였다.
+비관적 - 잠그고 읽기 부분을 추가하기 위해 PostRepository.java에 코드를 추가하였다. 그리고 EnrollmentService.java confirm()에 코드를 수정하였다.
+중복막기 - UNIQUE 제약을 추가하기 위해 Enrollment.java : @Table의 코드를 수정하였다. 또한 EnrollmentService.java에 코드를 수정하였다.
+모집글 F, G를 함께 신청할 때 짝수 번째 회원은 G, F 순서로 신청하게 실험하면, 정원 30으로 넉넉한데도 30명 중 10명 안팎이 500 오류가 났다.
+confirm()에서 findByIdForUpdate로 모집글을 잠그면서 읽는데, A는 F를 잠그고 G를 기다리고 B는 G를 잠그고 F를 기다리면서 서로의 열쇠를 기다리는 교착 상태(데드락)가 생겼기 때문이다.
+모두 같은 순서로 잠그면 교착이 없기 때문에 EnrollmentService.java의
+를 추가하고, confirm 메서드의 for문을
+for (Long postId : postIds)에서
+for (Long postId : new TreeSet<>(postIds))  // 번호 순서로 정렬해서 모두 같은 순서로 잠근다 
+로 수정하였다.
+TreeSet은 들어온 순서와 상관없이 번호 순으로 정렬해 주기 때문에 G, F로 들어와도 F, G 순서로 처리된다.
+고치기 전에는 성공 20, 서버 오류 10이었고, 고친 뒤에는 30명 모두 성공하고 서버 오류는 0이 되었다.
+CartController와 EnrollmentApiController가 모두 같은 confirm()을 사용하기 때문에 이 한 곳만 고치면 화면과 API 모두 적용된다.
+
