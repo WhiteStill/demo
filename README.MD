@@ -433,3 +433,76 @@ TreeSet은 들어온 순서와 상관없이 번호 순으로 정렬해 주기 �
 고치기 전에는 성공 20, 서버 오류 10이었고, 고친 뒤에는 30명 모두 성공하고 서버 오류는 0이 되었다.
 CartController와 EnrollmentApiController가 모두 같은 confirm()을 사용하기 때문에 이 한 곳만 고치면 화면과 API 모두 적용된다.
 
+## 15주차 기말고사 정리 (9~13주차)
+
+> 범위: 함수 및 내부 파라미터 의미 / 이론 용어 및 내부 동작과정
+
+### 1. 함수 · 어노테이션과 파라미터 의미
+
+| 이름 | 파라미터 / 의미 |
+|---|---|
+| `@ManyToOne(fetch = LAZY)` + `@JoinColumn(name = "member_id")` | N:1 연결 / 지연 로딩(쓸 때 조회) / 외래 키(FK) 컬럼 이름 |
+| `PageRequest.of(page, size, sort)` | 페이지 번호(**0부터**) / 한 페이지 개수 / 정렬(`Sort.by(DESC, "id")`) |
+| `Page` : `getContent` `getTotalPages` `getTotalElements` `isFirst` `isLast` | 현재 목록 / 전체 페이지 수 / 전체 글 수 / 첫·마지막 페이지 여부 |
+| `@Query` + `@Param("keyword")` + `Pageable`(맨 뒤) | JPQL(엔티티·필드 이름 사용) / `:keyword`와 이름 일치 / ORDER BY·LIMIT·count 자동 |
+| `@RequestParam(defaultValue, required=false)` | 값이 없을 때 기본값 / 없어도 되는 값(null) |
+| `cascade = REMOVE`, `mappedBy`, `@ToString.Exclude` | 부모 삭제 시 자식도 삭제 / FK 주인 지정(읽기 전용 쪽) / 양방향 무한 반복 방지 |
+| `existsBy…` / `countBy…` / `findBy…` | 있나(limit 1, boolean) / 개수 / 목록 |
+| `MultipartFile` : `isEmpty` `getOriginalFilename` `getContentType` `getSize` | 파일 선택 여부 / 원본 이름(믿으면 안 됨) / 브라우저가 붙인 종류(조작 가능) / 크기 |
+| `max-file-size`, `max-request-size` | 파일 1개 최대(기본 1MB) / 요청 전체 최대(기본 10MB), 초과 시 **413** |
+| `HttpSession.getAttribute / setAttribute` | 세션 보관함에서 꺼내기 / 넣기 (바구니는 모집글 **번호만**, `LinkedHashSet`) |
+| `@Transactional`, `rollbackFor` | 여러 작업을 한 묶음(커밋/롤백) / 체크 예외도 롤백하도록 지정 |
+| `addEndpoint("/ws")` · `enableSimpleBroker("/topic","/queue")` · `setApplicationDestinationPrefixes("/app")` · `setUserDestinationPrefix("/user")` | 연결 주소 / 서버→브라우저 주소 / 브라우저→서버 주소 / 개인 전송 접두사 |
+| `SimpMessagingTemplate.convertAndSend(주소, 객체)` | 그 주소를 구독한 **모든 사람**에게 (객체 → JSON) |
+| `convertAndSendToUser(아이디, 주소, 메시지)` | 그 로그인 아이디의 **한 사람**에게 (`/user/queue/…` 구독) |
+| `ApplicationEventPublisher.publishEvent(객체)` | 이벤트 던지기 (트랜잭션 안) |
+| `@TransactionalEventListener(phase)` | 커밋 뒤 실행. 기본 `AFTER_COMMIT` (그 외 `AFTER_ROLLBACK`, `AFTER_COMPLETION`, `BEFORE_COMMIT`) |
+| `@Lock(PESSIMISTIC_WRITE)` | `SELECT … FOR UPDATE` : 읽을 때 행을 잠금 |
+| `@Version` | 낙관적 잠금: 저장 시 버전 비교 |
+| `@UniqueConstraint(columnNames = {"member_id","post_id"})` | 같은 조합은 DB가 한 줄만 허용 / 위반 시 `DataIntegrityViolationException` |
+| `@ExceptionHandler(IllegalStateException.class)` | 정원 마감·중복 신청을 **409 Conflict**로 응답 |
+
+### 2. 이론 용어
+
+- **CRUD** : Create/Read/Update/Delete ↔ INSERT/SELECT/UPDATE/DELETE ↔ `save`/`findById`/`save`/`delete`. HTML 폼은 GET·POST만 가능하여 `/edit`, `/delete`를 주소 끝에 붙임.
+- **본인 확인** : 인증(로그인) → 인가(역할) → **주인 확인**(서비스 코드의 `checkWriter`). 남의 글 **403**, 없는 글 **404**. 화면 버튼 숨김만으로는 부족하므로 서버가 반드시 확인.
+- **변경 감지(Dirty Checking)** : 트랜잭션 안에서 조회한 엔티티 값만 바꿔도 커밋 때 UPDATE 자동 실행. `save()`는 id가 없으면 INSERT, 있으면 UPDATE.
+- **FK / 참조 무결성** : 가리키는 데이터가 있으면 DB가 삭제를 거부. 삭제 방법 3가지 = 막기 / 함께 삭제(cascade) / 삭제 표시.
+- **LAZY vs EAGER** : LAZY는 쓸 때 조회(프록시), `@ManyToOne` 기본은 EAGER라 직접 LAZY로 지정. **N+1 문제**는 목록 1번 + 글마다 연관 조회 N번 → fetch join, `@BatchSize`로 해결.
+- **Page vs Slice** : Page는 count SQL 포함(전체 페이지 수 알 수 있음), Slice는 count 없음(더보기·무한 스크롤). OFFSET은 뒤 페이지일수록 느림 → 키셋 페이징.
+- **SQL 인젝션과 파라미터 바인딩** : 문자열을 이어 붙이면 입력이 SQL로 실행됨. `:param` 바인딩은 값이 항상 데이터로만 전달됨.
+- **PRG 패턴** : POST → Redirect → GET. 새로고침 시 중복 제출 방지 (redirect 시 model은 사라지므로 주소 파라미터·flash 사용).
+- **업로드 보안 4원칙** : ① 확장자 허용 목록 ② 파일 내용 확인 ③ 저장 이름은 서버가 UUID로 ④ 웹 폴더와 분리된 `uploads/`. 폼에 `enctype="multipart/form-data"` 필요.
+- **트랜잭션 / ACID** : 원자성·일관성·격리성·지속성. 커밋 = 모두 확정, 롤백 = 모두 취소. RuntimeException만 기본 롤백.
+- **@Transactional 함정 4가지** : 체크 예외는 커밋됨 / 예외를 try-catch로 삼키면 커밋됨 / 같은 클래스 안 `this` 호출은 프록시를 안 거쳐 무효 / 파일·메시지는 롤백되지 않음.
+- **WebSocket / STOMP** : HTTP로 `Upgrade: websocket` 요청 → 서버 **101 Switching Protocols** → 연결 유지, 서버가 먼저 전송 가능 (`ws://`, `wss://`). STOMP는 그 위의 구독·발행 약속이고 **브로커**가 구독자에게 분배. Origin 검사 때문에 `setAllowedOrigins("*")`는 금지.
+- **폴링 / 롱 폴링 / SSE / WebSocket** : 주기적 질문 / 변화 때까지 응답 지연 / 서버→브라우저 단방향 / 양방향 연결.
+- **/topic vs /user/queue vs /app** : 구독자 전체 / 특정 사용자 / 브라우저→서버(`@MessageMapping`).
+- **유령 메시지** : 롤백됐는데 이미 보낸 실시간 메시지는 되돌릴 수 없어 화면과 DB가 어긋남 → 이벤트로 던지고 `AFTER_COMMIT`에서 전송. 트랜잭션이 없으면 리스너는 실행되지 않음.
+- **경쟁 상태 / 갱신 분실 / 교착(Deadlock)** : 읽기→검사→저장 사이의 틈에 다른 요청이 끼어듦 / 둘 다 옛 값으로 고쳐 한 번이 사라짐 / 서로의 잠금을 기다리다 멈춤(MySQL이 하나를 롤백 → 500).
+- **낙관적 vs 비관적 잠금** : 저장할 때 버전 비교(실패 후 재시도, 충돌이 드문 곳) vs 읽을 때 `FOR UPDATE`(기다림, 선착순). 스냅숏 읽기(REPEATABLE READ)의 일반 SELECT는 옛 사진, 잠금 읽기는 최신 값.
+- **UNIQUE 제약** : 코드 검사(`existsBy…`)는 친절한 안내, UNIQUE는 마지막 방어선. `synchronized`는 서버 한 대용이라 서버 여러 대에서는 무효(분산 잠금·대기열 필요).
+
+### 3. 내부 동작 과정
+
+**페이징 목록**
+`/board?page=1&keyword=…` → `PageRequest.of(1, 10, id DESC)` → SQL 2번(`LIMIT 10 OFFSET 10` + `count`) → `Page` → 화면에 `getContent()`와 페이지 번호 표시 (keyword를 페이지 링크에 유지).
+
+**글 수정·삭제**
+요청 → `findById`(없으면 404) → `checkWriter`(로그인 아이디 ≠ 글쓴이면 403, 삭제는 관리자 허용) → 값 변경·`save` → UPDATE/DELETE → redirect.
+
+**파일 업로드**
+`multipart/form-data` → `MultipartFile` → 확장자 허용 검사 → 앞 바이트로 이미지 확인 → `UUID.확장자`로 `uploads/`에 저장 → DB에는 파일 이름만 저장 → `/uploads/**` 리소스 핸들러로 노출. 크기 초과는 413.
+
+**신청 확정 (`@Transactional confirm`)**
+(13주차) 모집글을 `FOR UPDATE`로 잠금 조회 → 이미 신청했는지·마감인지 검사 → 신청 내역 INSERT(UNIQUE 위반 시 예외로 변환) → 신청 인원 +1 UPDATE → 이벤트 `publishEvent` → **커밋** → `AFTER_COMMIT` 리스너가 `/topic/seats`(전체)와 `/user/queue/notifications`(글쓴이)로 전송. 중간에 예외가 나면 **롤백**되고 메시지도 가지 않음. API는 예외를 409로 응답.
+
+**WebSocket 연결**
+브라우저 `Upgrade: websocket` + `Sec-WebSocket-Protocol: v12.stomp` + `Origin` → 서버 101 → STOMP `CONNECT` → `CONNECTED` → `SUBSCRIBE /topic/seats`, `/user/queue/notifications` → 서버가 `convertAndSend`/`convertAndSendToUser`로 푸시.
+
+**동시 신청 처리 비교 (정원 5, 30명 동시)**
+잠금 없음 = 정원 초과·숫자 불일치·교착 500 / 낙관적 = 정원은 지키나 다수 실패 / **비관적 = 성공 5, 거절 25, 오류 0**.
+
+### 4. 상태 코드 한눈에
+
+`101` WebSocket 전환 · `401` 로그인 필요 · `403` 권한 없음(남의 글) · `404` 없는 글 · `409` 정원 마감·중복(충돌) · `413` 파일 너무 큼 · `500` 처리 안 된 서버 오류(교착, 외래 키 위반 등)
